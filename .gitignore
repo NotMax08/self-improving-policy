@@ -1,0 +1,6 @@
+config.env
+third_party/
+outputs/
+__pycache__/
+*.pyc
+.DS_Store
