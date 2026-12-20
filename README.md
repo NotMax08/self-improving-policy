@@ -1,6 +1,6 @@
-# Recreating π\*0.6: a self-improving VLA
+# Self-improving VLA
 
-An attempt to recreate the core idea of Physical Intelligence's [π\*0.6](https://www.pi.website/blog/pistar06) on low-cost hardware: a VLA that gets better from its own attempts and from human corrections, not just from demos.
+A project to recreate the core idea of Physical Intelligence's [π\*0.6](https://www.pi.website/blog/pistar06) on low-cost hardware: a VLA that gets better from its own attempts and from human corrections, not just from demos.
 
 Hardware: **2 leader + 2 follower SO-101 arms**, built on [LeRobot](https://github.com/huggingface/lerobot).
 
