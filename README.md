@@ -1,6 +1,26 @@
-# Bimanual SO-101 starter
+# Recreating π\*0.6: a self-improving VLA
 
-A thin layer of scripts on top of [LeRobot](https://github.com/huggingface/lerobot) for **2 leader arms + 2 follower arms**.
+An attempt to recreate the core idea of Physical Intelligence's [π\*0.6](https://www.pi.website/blog/pistar06) on low-cost hardware: a VLA that gets better from its own attempts and from human corrections, not just from demos.
+
+Hardware: **2 leader + 2 follower SO-101 arms**, built on [LeRobot](https://github.com/huggingface/lerobot).
+
+## Roadmap
+
+| Stage | Goal | Status |
+|---|---|---|
+| 0. Hardware | Bimanual teleop, recording, replay | Scripts ready (`00`-`06`) |
+| 1. Baseline | Train ACT, then fine-tune SmolVLA or π0.5 on demos | Script ready (`07`, `08`) |
+| 2. Human corrections | DAgger: step in when the policy fails, retrain on corrections | Script ready (`09`) |
+| 3. Rewards | Label each episode success or failure, with a camera-based success detector | To build |
+| 4. Value function | Learn how close each moment is to success | To build |
+| 5. Advantage conditioning | Tag actions as better or worse than expected, train the policy to produce the "better" kind (RECAP) | To build |
+| 6. Loop | Run, label, retrain, repeat, and track success rate each round | To build |
+
+Stages 3 to 5 are the π\*0.6 part. Stages 0 to 2 are what you need before they're possible.
+
+## Getting started
+
+Scripts on top of LeRobot for **2 leader arms + 2 follower arms**.
 You set your ports, cameras and task once in `config.env`, then run numbered scripts in order.
 
 LeRobot is pinned to commit `7b8becc` (v0.7.2, 19 Dec 2026) so the scripts don't break when LeRobot changes.
