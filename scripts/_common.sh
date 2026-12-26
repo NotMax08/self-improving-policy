@@ -28,6 +28,8 @@ ROBOT_ARGS=(
   --robot.id="${FOLLOWER_ID}"
   --robot.left_arm_config.port="${LEFT_FOLLOWER_PORT}"
   --robot.right_arm_config.port="${RIGHT_FOLLOWER_PORT}"
+  --robot.left_arm_config.position_p_coefficient="${FOLLOWER_P_COEFFICIENT:-16}"
+  --robot.right_arm_config.position_p_coefficient="${FOLLOWER_P_COEFFICIENT:-16}"
 )
 
 # Same robot plus cameras (used when recording and running policies).
@@ -44,4 +46,35 @@ TELEOP_ARGS=(
 run() {
   echo "+ $*"
   "$@"
+}
+
+# The four arms by name, for check_voltage.py and diagnose_arms.py.
+ALL_ARMS=(
+  "left follower" "${LEFT_FOLLOWER_PORT}"
+  "right follower" "${RIGHT_FOLLOWER_PORT}"
+  "left leader" "${LEFT_LEADER_PORT}"
+  "right leader" "${RIGHT_LEADER_PORT}"
+)
+
+# Like run, but if the command fails it checks each arm and prints which one failed.
+#   run_with_arm_check "left follower" PORT ... -- command args...
+run_with_arm_check() {
+  local arms=()
+  while [[ "$1" != "--" ]]; do arms+=("$1"); shift; done
+  shift
+  local log status
+  log="$(mktemp)"
+  echo "+ $*"
+  # Copy the error output to a log; normal output still goes straight to the terminal.
+  # tee ignores Ctrl+C so the command can still shut down cleanly.
+  set +e
+  { "$@" 2>&1 1>&3 3>&- | (trap '' INT; tee "$log" >&2); } 3>&1
+  status=${PIPESTATUS[0]}
+  set -e
+  if (( status != 0 && status != 130 )) && ! grep -q KeyboardInterrupt "$log"; then
+    echo "Failed (exit code $status)." >&2
+    python "${ROOT}/scripts/diagnose_arms.py" --log "$log" "${arms[@]}" || true
+  fi
+  rm -f "$log"
+  return "$status"
 }

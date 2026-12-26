@@ -15,6 +15,10 @@ if [[ "${1:-}" == "--resume" ]]; then
   EXTRA+=(--resume=true)
 fi
 
+if [[ -n "${RIGHT_WRIST_EXPOSURE:-}" ]]; then
+  python "${ROOT}/scripts/set_exposure.py" "${RIGHT_WRIST_EXPOSURE}"
+fi
+
 run lerobot-record \
   "${ROBOT_CAM_ARGS[@]}" \
   "${TELEOP_ARGS[@]}" \

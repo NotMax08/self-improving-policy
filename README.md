@@ -51,6 +51,10 @@ hf auth login                       # needed to upload datasets and models
 
 # 5. Collect, train, run
 ./scripts/05_record.sh              # record demos
+#   or, to control it by key: b record, n stop, m delete latest, q quit
+./scripts/05b_record_keys.sh        # record locally with single keys
+./scripts/05d_episodes.sh           # watch episodes in the browser, delete bad ones
+./scripts/05c_upload.sh             # then upload to Hugging Face for training
 ./scripts/06_replay.sh 0            # sanity check: replay episode 0
 ./scripts/07_train.sh act           # train
 ./scripts/08_rollout.sh outputs/train/act_<dataset>/checkpoints/last/pretrained_model
@@ -69,6 +73,9 @@ hf auth login                       # needed to upload datasets and models
 | `03_teleop.sh` | `lerobot-teleoperate` | Live leader to follower control, no recording |
 | `04_find_cameras.sh` | `lerobot-find-cameras` | Which index is which camera |
 | `05_record.sh` | `lerobot-record` | Record demos into a dataset |
+| `05b_record_keys.sh` | `record_keys.py` (uses LeRobot's record loop) | Record with b / n / m / q keys, saved locally, no upload |
+| `05d_episodes.sh` | `manage_episodes.py` (`lerobot-edit-dataset`) | Browser page to watch episodes and delete any of them |
+| `05c_upload.sh` | `upload_dataset.py` (`push_to_hub`) | Upload the local dataset to the Hub |
 | `06_replay.sh` | `lerobot-replay` | Play a recorded episode back on the robot |
 | `07_train.sh` | `lerobot-train` | Train ACT, SmolVLA or pi0.5 |
 | `08_rollout.sh` | `lerobot-rollout --strategy.type=base` | Run a trained policy |
