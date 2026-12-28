@@ -10,6 +10,8 @@ Two modes:
     python infer_pi05.py robot            # runs until q or Ctrl+C, then glides back to the starting pose
     python infer_pi05.py robot --rtc      # plans in the background, so the arms don't stop for each plan
     # r: arms back to the starting pose, where they wait; r again: start over, without reloading the model
+    python infer_pi05.py robot --rtc --record     # also films every attempt (from start to r or q); at the end it
+                                                  # draws the action chunks on the videos (chunk_overlay.py)
     # Both modes open the attention viewer in your browser by itself; --no-attention turns it off.
 
 Subtask models (trained on notmaxxx/airpods_manipulation_subtasks) take one stage prompt at a
@@ -17,6 +19,9 @@ time, e.g. "open the case". In robot mode a VLM (stage_planner.py, Claude) watch
 every few seconds and switches the prompt when a stage is done; it needs ANTHROPIC_API_KEY or
 `ant auth login`. --planner off --start-stage N holds one stage instead. Offline mode uses each
 frame's recorded label as the prompt.
+
+    # No robot needed: draw the chunks on a recording that hasn't got them yet, with the model it was made with
+    python infer_pi05.py overlay --recording ../recordings/20261228-153000
 
 Pick the checkpoint with --model / --revision:
 
@@ -55,7 +60,7 @@ DEFAULT_REVISION = "best"   # branch holding the lowest-validation-loss checkpoi
 DEFAULT_TASK = "Take the AirPod out of its case and place it on the table"   # the --task used in training
 
 ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("mode", choices=["offline", "robot"])
+ap.add_argument("mode", choices=["offline", "robot", "overlay"])
 ap.add_argument("--model", default=DEFAULT_MODEL, help="Hub repo id or local checkpoint folder")
 ap.add_argument("--revision", default=None, help=f"Hub branch, e.g. step-4500 (default for the default model: {DEFAULT_REVISION})")
 ap.add_argument("--task", default=None, help="instruction; default: the one the checkpoint was trained with")
@@ -96,6 +101,12 @@ ap.add_argument("--replan-every", type=int, default=None,
 ap.add_argument("--rtc", action=argparse.BooleanOptionalAction, default=False,
                 help="robot: real-time chunking: plan in the background while the arms keep moving, and blend each "
                      "new chunk into the old one (rtc.py). Plans every --replan-every steps, default 25")
+ap.add_argument("--record", action="store_true",
+                help="robot: film every attempt and log its action chunks to recordings/; when the run ends, draw them on "
+                     "the videos, next to other chunks the policy could have picked (run_recorder.py, chunk_overlay.py)")
+ap.add_argument("--samples-per-frame", type=int, default=16, help="--record, overlay: how many alternative chunks")
+ap.add_argument("--sample-every", type=int, default=15, help="--record, overlay: draw alternatives every N frames")
+ap.add_argument("--recording", default=None, help="overlay: a folder in recordings/, or one attempt in it")
 ap.add_argument("--dagger", action="store_true",
                 help="robot: take over with the leader arms (key b) and record the corrections; see dagger.py")
 ap.add_argument("--dagger-dataset", default=None,
@@ -107,6 +118,15 @@ ap.add_argument("--max-step", type=float, default=None,
 args = ap.parse_args()
 if args.model == DEFAULT_MODEL and args.revision is None:
     args.revision = DEFAULT_REVISION
+if args.samples_per_frame < 2 or args.sample_every < 1:
+    sys.exit("--samples-per-frame must be at least 2 and --sample-every at least 1")
+if args.mode == "overlay":
+    from chunk_overlay import attempts_in
+    RECORDED = attempts_in(args.recording) if args.recording else []
+    if not RECORDED:
+        sys.exit("overlay needs --recording: a folder in recordings/ with at least one finished attempt")
+    made_with = json.loads((RECORDED[0] / "meta.json").read_text())
+    args.model, args.revision = made_with["model"], made_with["revision"]
 
 
 def checkpoint_file(name):
@@ -174,6 +194,28 @@ def reset(policy, preprocess, postprocess):
     policy.reset()
     preprocess.reset()
     postprocess.reset()
+
+
+def draw_overlays(folders, policy, preprocess, postprocess):
+    """Draw alternative chunks from the model for each recorded attempt, then make the videos. Ctrl+C skips the rest."""
+    from chunk_overlay import sample_attempt
+    renders = []
+    try:
+        for d in folders:
+            t = time.time()
+            n = sample_attempt(policy, preprocess, postprocess, d, args.samples_per_frame, args.sample_every)
+            print(f"{d.name}: {args.samples_per_frame} chunks at each of {n} frames ({time.time() - t:.0f}s)")
+            while sum(r.poll() is None for r in renders) >= 3:
+                time.sleep(.2)
+            # Its own program, not multiprocessing: that would import this file again and start a second robot run.
+            renders.append(subprocess.Popen([sys.executable, str(HERE / "chunk_overlay.py"), str(d)],
+                                            start_new_session=True))   # Ctrl+C here lets a video under way finish
+        for r in renders:
+            r.wait()
+    except KeyboardInterrupt:
+        for r in renders:
+            r.wait()
+        print(f"skipped the rest. Later:  python pi05_finetune/infer_pi05.py overlay --recording {folders[0].parent}")
 
 
 # ---------------------------------------------------------------- offline
@@ -381,6 +423,21 @@ def run_robot():
     if keys is None and sys.stdin.isatty():
         from run_keys import RunKeys
         keys = RunKeys(num_stages=0 if planner else len(STAGES))
+    rec, how_it_ended = None, "end of run"
+    if args.record:
+        from run_recorder import RunRecorder
+        rec = RunRecorder(REPO_ROOT / "recordings" / time.strftime("%Y%m%d-%H%M%S"), joints, cams, args.fps, {
+            "model": args.model if not os.path.isdir(args.model) else str(Path(args.model).resolve()),
+            "revision": args.revision, "rtc": args.rtc, "replan_every": args.replan_every,
+            "chunk_size": policy.config.chunk_size})
+        print(f"recording every attempt to {rec.folder}")
+    fresh = []                             # without RTC: the chunk select_action just planned, for the recorder
+    if rec and not args.rtc:
+        predict = policy.predict_action_chunk
+        def predict_and_keep(*a, **k):
+            fresh[:] = [predict(*a, **k)]
+            return fresh[0]
+        policy.predict_action_chunk = predict_and_keep
     rtc = None
     if args.rtc:                           # from here on only its thread uses the model
         from rtc import RTC
@@ -391,7 +448,7 @@ def run_robot():
     viz_label = lambda s, prompt: f"{s:.1f}s" + (f" · stage {STAGES.index(prompt)}" if STAGES else "")
     period = 1 / args.fps
     start = time.perf_counter()
-    steps = 0
+    steps = played = 0                     # played: steps since the policy was last reset
     held = dict(home)                      # last command sent to the followers
     try:
         if keys:
@@ -407,6 +464,7 @@ def run_robot():
             if keys:
                 what, value = keys.step(raw, held, stage())
                 if what == "quit":
+                    how_it_ended = "q"
                     break
                 if what == "send":         # you are driving, or the arms hold
                     held = robot.send_action(value)
@@ -416,6 +474,8 @@ def run_robot():
                     time.sleep(max(0.0, period - (time.perf_counter() - t)))
                     continue
                 if what == "home":
+                    if rec:
+                        rec.end("r")
                     if not glide(robot, home, args.return_time or 3.0, args.fps):
                         break              # Ctrl+C on the way: quit
                     held, steps = dict(home), 0
@@ -432,18 +492,24 @@ def run_robot():
                     args.start_stage = value
                     print(f"stage {value}: {stage()}")
                 if what != "policy":       # plan afresh, from where the arms are now
+                    if rec:
+                        rec.cut()
+                    played = 0
                     if rtc:
                         rtc.reset()
                     else:
                         reset(policy, preprocess, postprocess)
                     continue
-            prompt = stage()
+            prompt, new_plan = stage(), None
             if rtc:
+                played = rtc.played
                 action, started = rtc.step(raw, prompt, t)   # None: no plan is ready yet, hold
                 if viz and started:
                     seen, maps, planned_for = started
                     viz.show({cam: seen[cam] for cam in viz.cams if cam in seen}, viz_label(t - start, planned_for),
                              maps=maps, when=t)
+                if rec and started:
+                    new_plan = rtc.playing
             else:
                 obs = build_inference_frame(raw, torch.device(args.device), features, task=prompt)
                 if viz and policy.count_queued_actions() == 0:   # a new chunk is about to be planned
@@ -452,7 +518,13 @@ def run_robot():
                     action = postprocess(policy.select_action(preprocess(obs)))
                 if viz and viz.has_new():
                     viz.show({cam: raw[cam] for cam in viz.cams if cam in raw}, viz_label(t - start, prompt))
+                if fresh:
+                    new_plan = postprocess(fresh.pop())[0].float().cpu().numpy(), played
             held = robot.send_action(held if action is None else make_robot_action(action, features))
+            if rec:
+                rec.frame(raw, held, prompt, played, new_plan)
+            if not rtc:
+                played += 1
             if viz and steps % 2 == 0:   # video between plans, at half the control rate
                 viz.frame({cam: raw[cam] for cam in viz.cams if cam in raw}, t)
             steps += 1
@@ -461,6 +533,7 @@ def run_robot():
                       + (f" | {rtc.stats()}" if rtc else ""))
             time.sleep(max(0.0, period - (time.perf_counter() - t)))
     except KeyboardInterrupt:
+        how_it_ended = "ctrl-c"
         print("stopped")
     finally:
         if planner:
@@ -475,8 +548,15 @@ def run_robot():
                 glide(robot, home, args.return_time, args.fps)
         finally:
             robot.disconnect()
+            recorded = rec.close(how_it_ended) if rec else []
             print("motors off: the arms are limp" if args.release else
                   "the arms keep holding their pose; switch off the 12 V supply once they're resting")
+            if recorded:
+                print("drawing the action chunks on the videos (Ctrl+C skips it; it can be done later)...")
+                if viz:
+                    for hook in viz._hook_handles:     # the page stays, without attention for these extra chunks
+                        hook.remove()
+                draw_overlays(recorded, policy, preprocess, postprocess)
             if viz:
                 print(f"attention viewer still open at {viz.url} : press Ctrl+C to quit")
                 try:
@@ -507,5 +587,7 @@ def glide(robot, target, seconds, fps):
 
 if args.mode == "offline":
     run_offline()
+elif args.mode == "overlay":
+    draw_overlays(RECORDED, *load_policy())
 else:
     run_robot()

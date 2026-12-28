@@ -107,6 +107,16 @@ class RTC:
         self._step += 1
         return left[:1], started
 
+    @property
+    def playing(self):
+        """(chunk, step its observation was taken at) of the plan being played: absolute targets, for the recorder."""
+        return self._plan.cpu().numpy(), self._plan_step
+
+    @property
+    def played(self):
+        """Steps played since the last reset."""
+        return self._step
+
     def stats(self):
         """Planning time and waits since the last call, as text."""
         waited, self.waited = self.waited, 0

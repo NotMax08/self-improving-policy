@@ -12,6 +12,8 @@ A port of the Pioneer pi0.5 training script to the bimanual SO-101. It fine-tune
 | `stage_planner.py` | Used by `infer_pi05.py robot` with subtask models: Claude looks at the cameras every 3 s and switches the stage prompt once two answers agree (log in `planner_logs/`). `python stage_planner.py eval --episode 21` checks it against a labelled episode. Needs `pip install anthropic` and `ant auth login` or `ANTHROPIC_API_KEY`. |
 | `push_checkpoints.py` | Runs next to training on the pod and uploads each checkpoint (`step-N` branches, `best`) as soon as it is written. |
 | `wandb_mirror.py` | Copies the training log from the Hub into W&B when the pod can't log to W&B itself. |
+| `run_recorder.py`, `chunk_overlay.py` | `infer_pi05.py robot --record` (off by default): films every attempt, from start to `r` or `q`, into `recordings/` (not committed). When the run ends it draws the chunk being played, plus 16 other chunks the policy could have picked, on the videos. `infer_pi05.py overlay --recording DIR` does the drawing later. |
+| `arm_view.py`, `top_camera.json`, `top_camera_ref.jpg` | Where the gripper tips are in the top camera picture, for those drawings. Good to about 1 cm on the table; refit it if an arm base is moved. |
 | `attention_viz.py` | Opened by `infer_pi05.py` (on by default, `--no-attention` to skip): a browser page showing where the action expert's middle layers look in each camera. Robot runs play back in real time, with the heatmap of the plan being executed. |
 | `action_space.py` | Delta-action helpers: which values become deltas (every joint, but not the grippers), and the matching normalization stats. |
 

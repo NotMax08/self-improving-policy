@@ -7,36 +7,53 @@ Recreate the core of π\*0.6 (improve from own attempts and human corrections) o
 
 ## Where things stand
 - The policy finds the case and reaches for it, but often misses the grasp. Misses tend to land near the centre of the table (the user's observation, not yet measured).
-- Newest finished model: `notmaxxx/pi05_airpods_v2_dagger_delta`, branch `best` (same weights as `main`, step 5000).
-- **Run 5 is training** (started 2026-12-28, see below). It adds 43 demos at new positions and angles, plus 6 DAgger corrections.
-- **No success rate has been measured for any model.** Don't claim that a change helped on the robot.
+- Newest model: run 5, `notmaxxx/pi05_airpods_v2_dagger2_delta`, branch `best` (same weights as `main`, step 5000). Finished and first tried on the robot 2026-12-28. It adds 43 demos at new positions and angles, plus 6 DAgger corrections, to run 4's data.
+- First success rates (run 5 only, 2026-12-28, see "Robot session" below): 9 of 18 pickups with `--rtc --replan-every 10`, no lid opened. **No other model has been measured**, so don't claim that run 5 is better than an earlier one.
 
 **Next, in order**
-1. Check run 5 (below), then fill in its loss in the Models table here and in the runs table in `journey/README.md`.
-2. Five-spot test (centre, left, right, near, far; 3 tries each) with the run 4 and run 5 models: do misses still lean towards the centre?
-3. Compare 20 identical trials per model.
-4. Try `--rtc` on the real arms.
+1. Five-spot test (centre, left, right, near, far; 3 tries each) with the run 4 and run 5 models: do misses still lean towards the centre?
+2. Compare 20 identical trials per model.
+3. Try `--rtc` on the real arms.
+4. The recordings of 2026-12-28 have no overlays yet: make them once the robot program is closed (`infer_pi05.py overlay --recording DIR`, needs the GPU) and look at them before deciding on Q planning (best of N chunks by a value function): it can only help where some of the alternative chunks go to the right place. If all miss the same way, collect data instead.
 
-## Run 5: how to check it
+## Robot session 2026-12-28: recordings and results
+- **Videos:** `recordings/20261228-182047` (6 attempts, `--replan-every 50`) and `recordings/20261228-182454` (18 attempts so far, `--replan-every 10`). Run 5 `best`, planner off, stage 0, `--rtc --record`. Per attempt: `top.mp4`, `left_wrist.mp4`, `right_wrist.mp4`, `log.npz` (joints, actions, every plan), `meta.json`.
+- **Analysis:** `recordings/analysis/`: `results.json` (outcome, case position and a note per attempt), `sheets/` (contact sheets), `look.py`, `measure.py` and `alternatives.py` (make a sheet; measure the misses; compare the alternative chunks with the case position; no GPU needed).
+- `recordings/` is gitignored and exists only on the laptop. Never delete it to free disk space without asking.
+- For the journey: the user's favourite is attempt 12 of the second run (misses, turns the gripper to match the case, grabs it; 5-22 s). It drops the case at the hand-over afterwards, so say so.
+
+Measured (case placed by hand, positions not planned, so rough):
+
+| | Every 50 | Every 10 |
+|---|---|---|
+| Pickups | 1 of 5 | 9 of 18 |
+| Hand-overs | 0 of 1 | 5 of 7 |
+| Lids opened | not reached | 0 of 5 |
+
+- Both together, by sideways distance from the middle of demos 63-114: within 3 cm 6 of 8 pickups, further out 4 of 15.
+- Every 10 had no pauses after the start; every 50 held still for 13-14% of the steps. 25 hasn't been tried.
+- The policy often goes on to the next step after the last one failed (lifts nothing, lets go in the hand-over before the left hand holds the case).
+
+Suspected: the left hand may hold the case so deep that it covers the lid's seam. Corrections most worth recording: the lid, pickups to the sides, hand-overs.
+
+## Run 5: finished
 - Dataset `notmaxxx/airpods_v2_dagger2_combined` (public), model repo `notmaxxx/pi05_airpods_v2_dagger2_delta` (public). Same recipe as run 4: 5000 steps, `--augment`, 6 held-out episodes.
-- Runpod pod `pi05-airpods-v2-dagger2` (id `17menqq0d4hg7p`), A40 at $0.59/hr. It stops itself after the last upload, and at 2026-12-28 16:30 UTC (11:30 AM EST) at the latest. Nothing on the laptop is needed for that.
-- **Done when** branches `step-1750`, `step-3500` and `best` exist, and `main` has `model.safetensors`. `train_log.csv` on `main` is updated every 15 minutes and shows the current step and losses.
-- If it stopped early: logs are on the pod in `/workspace` (`run_all.log`, `train_dagger2.log`, `push_dagger2.log`). Checkpoints that were uploaded are safe.
-- W&B curves come from the laptop, so they stop at a restart. Continue them (same run, no duplicates) with:
-  ```bash
-  ~/anaconda3/envs/lerobot/bin/python pi05_finetune/wandb_mirror.py notmaxxx/pi05_airpods_v2_dagger2_delta --steps 5000 --name airpods-v2-dagger2-5000steps
-  ```
+- All uploads checked: `main`, `best` and `step-5000` hold the same weights; `step-1750` and `step-3500` are there too. The Runpod pod stopped itself.
+- W&B: all 5000 steps are in project `pi05-airpods`, run `airpods-v2-dagger2-5000steps` (read back and checked). For later runs, `wandb_mirror.py` runs on the laptop and stops at a restart; running it again with the same `--name` continues the same run. W&B can take about a minute to show new rows through its API.
 - Stopped pods keep charging for storage: `pi05-airpods-v2-dagger2`, `pi05-airpods-v2-dagger`, `pi05-airpods-v2` and `pi05-airpods-subtasks4-v3`. Ask the user before deleting any. The last one hasn't been checked for files that were never uploaded.
 
 ## Findings
 **Measured**
 - Case positions (first frame, top camera), 115 demos: the middle 80% spans about 3.5 × 1.3 case widths. All 135 episodes: 3.9 × 1.4. The 20 DAgger positions were read by eye.
 - The 43 demos of run 5 were placed outside the old patch: their middle 80% spans 6.5 × 3.3 case widths, in a ring around it (`journey/images/11_new_positions.png`). The 6 new corrections aren't counted, because the arm hides the case or already holds it.
-- Held-out loss levels off near step 2000 while training loss keeps falling. Held-out episodes share the same position patch, so this loss can't reveal the centre bias.
+- Runs 1-4: held-out loss levels off near step 2000 while training loss keeps falling. Their held-out episodes share the old position patch, so this loss can't reveal the centre bias.
+- Run 5: held-out loss was still falling slowly at the end (0.0334 at step 2000, 0.0316 at 3500, 0.0304 at 5000). Three of its six held-out episodes (116, 121, 145) are at the new positions.
 - Attention: the action expert's last layer is misleading (5-12% on images, fixed bright spots). Layers 6-14 carry the image attention (15-44%). `attention_viz.py` averages those and subtracts the pattern shared by all cameras.
 - Replaying a demo on the arms works, so calibration and motors aren't the main cause of misses.
-- RTC on recorded frames: planning about 0.25 s, about 10 GB of GPU memory with the viewer, no waits after the first plan. A new plan is on its own again after about 18 steps, so use `--replan-every` 20-30 with it, not 10.
+- RTC on recorded frames: planning about 0.25 s, about 10 GB of GPU memory with the viewer, no waits after the first plan. A new plan is on its own again after about 18 steps, which suggested `--replan-every` 20-30. On the arms 10 worked without pauses (see the robot session).
 - The normal mode pauses about 0.25 s per plan.
+
+- Top camera fit (`pi05_finetune/top_camera.json`, made from demos 63-157): 9 px median error on held-out grasps, about 1 cm on the table. The right arm does the pickup; the left arm takes the case at the hand-over. The top camera shifted by 10-15 px between sessions, which the overlay corrects from the background.
 
 **Suspected**
 - The centre bias comes from the concentrated case positions, not from classic overfitting.
@@ -70,15 +87,15 @@ Stage prompts, exact text: 0 `pick up the case`, 1 `open the case`, 2 `take the 
 | `pi05_airpods_manipulation_subtasks_delta` | 63, four stages | 0.0386 @ 2000 | 21, 36, 41 |
 | `pi05_airpods_v2_delta` | 115 | 0.0372 @ 3500 | 16, 49, 65, 67, 109, 114 |
 | `pi05_airpods_v2_dagger_delta` | 135 | 0.0353 @ 5000 | 9, 16, 23, 63, 128, 133 |
-| `pi05_airpods_v2_dagger2_delta` | 184 | training | 2, 14, 116, 121, 145, 158 (expected) |
+| `pi05_airpods_v2_dagger2_delta` | 184 | 0.0304 @ 5000 | 2, 14, 116, 121, 145, 158 |
 
 Losses are only comparable between the first two. The first two were trained on dark right wrist images (exposure 83); the others expect 320, which `infer_pi05.py robot` sets from `config.env`.
 
 ## Running it
 ```bash
-python pi05_finetune/infer_pi05.py robot --model notmaxxx/pi05_airpods_v2_dagger_delta --revision best \
-  --planner off --start-stage 0 --replan-every 30      # or: --rtc --replan-every 25
-./scripts/09b_dagger_pi05.sh --model notmaxxx/pi05_airpods_v2_dagger_delta
+python pi05_finetune/infer_pi05.py robot --model notmaxxx/pi05_airpods_v2_dagger2_delta --revision best \
+  --planner off --start-stage 0 --replan-every 30      # or: --rtc --replan-every 25; add --record for videos
+./scripts/09b_dagger_pi05.sh --model notmaxxx/pi05_airpods_v2_dagger2_delta
 ```
 - Keys: `r` home and wait, `r` again start over, `0`-`3` stage, `q` quit. DAgger adds `b` take over / record, `n` stop, `m` delete, `p` policy.
 - The `09b` script loads the older `pi05_airpods_v2_delta` unless `--model` is given.
@@ -96,6 +113,7 @@ python pi05_finetune/infer_pi05.py robot --model notmaxxx/pi05_airpods_v2_dagger
 
 ## Code map
 - `pi05_finetune/infer_pi05.py`: offline checks and the robot loop. `run_keys.py`: keys. `dagger.py`: takeover and recording. `rtc.py`: real-time chunking. `stage_planner.py`: Claude picks the stage from the cameras. `attention_viz.py`: attention page.
+- `pi05_finetune/run_recorder.py` + `chunk_overlay.py` + `arm_view.py`: `--record` films each attempt to `recordings/` (gitignored) and draws the played chunk and 16 alternatives on it (`overlay.mp4`, `still.png`, `summary.json`). Recording works on the real arms (2026-12-28). Sampling the alternatives works with the real model too (10-11.6 GB of GPU memory, about 1.8 s per second of video). `infer_pi05.py` has no main guard: never use multiprocessing spawn from it, it would start a second robot run.
 - `scripts/`: numbered steps, all reading `config.env` (not committed).
-- `journey/`: the story and its images. `make_images/`: chart helpers (`jf.py`) and the training-curve figure (add run 5 to its list `R`; it's laid out for two runs per panel, so the right panel needs a third colour and label). They need `matplotlib`, which isn't in the `lerobot` env: `pip install --target /tmp/mpl matplotlib` and set `PYTHONPATH=/tmp/mpl`.
+- `journey/`: the story and its images. `make_images/`: `clip.py` (GIF from a recording), `robot_session.py` (map of pickups and misses), chart helpers (`jf.py`) and the training-curve figure (add run 5 to its list `R`; it's laid out for two runs per panel, so the right panel needs a third colour and label). They need `matplotlib`, which isn't in the `lerobot` env: `pip install --target /tmp/mpl matplotlib` and set `PYTHONPATH=/tmp/mpl`.
 - `pi05_finetune/cloud/run_all.sh`: what runs on the rented GPU.

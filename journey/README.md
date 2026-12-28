@@ -6,7 +6,9 @@ My notes on fine-tuning a robot policy at home: what I tried, what I thought was
 
 **The bigger goal:** recreate the core idea of [π\*0.6](https://www.pi.website/blog/pistar06) on cheap hardware, a robot that improves from its own attempts and from human corrections.
 
-**Where it stands:** the policy finds the case and reaches for it, but it still misses the grasp too often. I found a likely reason (step 7), recorded new data to fix it (step 8), and am retraining on it now.
+**Where it stands:** the newest model picks up the case in about half of its attempts, and sometimes corrects its own mistakes (step 10). It hasn't opened the lid yet.
+
+![The gripper misses, turns to match the case and grabs it](images/12_corrects_itself.gif)
 
 ## The setup
 
@@ -106,7 +108,7 @@ The old demos fill a small patch in the middle. The new ones form a ring around 
 
 I also cut the waiting at the end of the new recordings. Otherwise the model learns that standing still is part of the job.
 
-**What I expect:** if concentrated data was the cause, misses should lean towards the centre less than before. If they don't, I was wrong about step 7. The model is training now, on all 184 episodes.
+**What I expect:** if concentrated data was the cause, misses should lean towards the centre less than before. If they don't, I was wrong about step 7. Step 10 has the first test on the arms.
 
 ## 9. Moving without stopping to think
 
@@ -114,13 +116,41 @@ The policy used to stop for about a quarter of a second at every plan, then jump
 
 ![Real-time chunking](images/10_real_time_chunking.png)
 
-This is a replay on recorded video. I still need to test it on the real arms.
+This is a replay on recorded video. On the real arms it works too: with a new plan every 10 steps, they moved without pausing. With a new plan only every 50 steps, they still stood still about 13% of the time.
+
+## 10. Finally counting
+
+**What I did:** I ran the newest model on the real arms and recorded every attempt: all three cameras, the joints and every plan. I put the case somewhere else each time and restarted when it got stuck.
+
+| Step | Worked |
+|---|---|
+| Pick up the case | 9 of 18 |
+| Hand it to the other gripper | 5 of 7 |
+| Open the lid | 0 of 5 |
+
+These are the attempts with a new plan every 10 steps. Before that I tried every 50 steps, and it picked up the case in 1 of 5. Two hand-overs are missing from the count because I stopped those attempts right after the pickup.
+
+**My favourite attempt** is the clip at the top of this page. The gripper comes in at the wrong angle and knocks the case. It backs off, turns about 40 degrees until the case sits square between its fingers, and then grabs it. So it was reacting to where the case ended up, not replaying a fixed motion. It did drop the case at the hand-over a few seconds later.
+
+**Is the pull towards the middle gone?** No.
+
+![Map of pickups and misses](images/13_robot_session_map.png)
+
+The map includes the 5 attempts with slower planning, and only the demos where I could measure the case position (65 of the last 95).
+
+Close to the middle it picked up the case 6 out of 8 times, and further to the sides 4 out of 15. In the clearest miss, the case was well to the left and visible to the wrist camera, but the gripper closed in the middle, 6 cm away.
+
+The map also shows something I didn't expect: many misses are in places where I do have demos. So where the demos are can't be the whole explanation.
+
+**What else I saw:** the policy often moves on when a step has failed. It lifts an empty gripper, or lets go of the case before the other gripper has it.
+
+**How far to trust this:** it's one session, I chose the positions by hand, and I haven't run the older models the same way. So I can't say yet that the new data helped.
 
 ## What's next
 
 1. Test the old and new models at the same five marked spots, to see whether the new positions fixed the pull towards the centre.
 2. Compare success rates over the same 20 trials.
-3. Try real-time chunking on the real arms.
+3. Record more corrections where it fails most: the lid, pickups to the sides, and the hand-over.
 4. Start on the π\*0.6 part: label successes and failures, and learn from the robot's own attempts.
 
 ## The runs so far
@@ -131,6 +161,6 @@ This is a replay on recorded video. I still need to test it on the real arms.
 | 2. Four stages | the same 63 | 0.0386 at step 2,000 |
 | 3. Brighter camera, more pickups | 115 episodes | 0.0372 at step 3,500 |
 | 4. DAgger corrections | 135 episodes | 0.0353 at step 5,000 |
-| 5. New positions and angles | 184 episodes | training |
+| 5. New positions and angles | 184 episodes | 0.0304 at step 5,000 |
 
 Runs 1 and 2 were tested on the same held-out episodes. Runs 3, 4 and 5 each use a different set, so their numbers can't be compared directly with the others.

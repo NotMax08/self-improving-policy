@@ -1,0 +1,41 @@
+{
+ "about": "Top camera and both arm bases, fitted 2026-12-28 from demos (episodes 63-157): grasps, hand-overs and hand-marked gripper tips. Metres, in the right arm's base frame. Median error on held-out grasps 9 px of 640.",
+ "focal_px": 271.954,
+ "center_px": [
+  320,
+  240
+ ],
+ "k1": 0.11231,
+ "camera_rotvec": [
+  -2.568571,
+  2.441196,
+  -0.687762
+ ],
+ "camera_t": [
+  0.17849,
+  0.227653,
+  0.247616
+ ],
+ "left_base_xyz_yaw": [
+  -0.029683,
+  0.332884,
+  0.002486,
+  0.041475
+ ],
+ "joint_offsets_deg": {
+  "left": [
+   -0.0,
+   0.743,
+   -1.984,
+   -2.543,
+   -0.089
+  ],
+  "right": [
+   -0.0,
+   -0.165,
+   0.153,
+   -1.337,
+   0.215
+  ]
+ }
+}
