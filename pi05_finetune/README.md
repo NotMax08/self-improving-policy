@@ -5,11 +5,13 @@ A port of the Pioneer pi0.5 training script to the bimanual SO-101. It fine-tune
 | File | What it does |
 |---|---|
 | `train_pi05.py` | Trains the model and uploads the final checkpoint to a private Hugging Face repo. |
-| `infer_pi05.py` | Loads a trained checkpoint and runs it: `offline` compares predictions with held-out episodes, `robot` drives the arms. |
+| `infer_pi05.py` | Loads a trained checkpoint and runs it: `offline` compares predictions with held-out episodes, `robot` drives the arms. While it runs, `r` brings the arms back to the starting pose and holds them there, `r` again starts the policy over without reloading the model, and `q` quits. |
+| `run_keys.py` | The `r` / `0-9` / `q` keys of `infer_pi05.py robot`. |
+| `dagger.py` | Used by `infer_pi05.py robot --dagger` (`scripts/09b_dagger_pi05.sh`): press `b` to take over with the leader arms and record the correction as a training episode. |
 | `stage_planner.py` | Used by `infer_pi05.py robot` with subtask models: Claude looks at the cameras every 3 s and switches the stage prompt once two answers agree (log in `planner_logs/`). `python stage_planner.py eval --episode 21` checks it against a labelled episode. Needs `pip install anthropic` and `ant auth login` or `ANTHROPIC_API_KEY`. |
 | `push_checkpoints.py` | Runs next to training on the pod and uploads each checkpoint (`step-N` branches, `best`) as soon as it is written. |
 | `wandb_mirror.py` | Copies the training log from the Hub into W&B when the pod can't log to W&B itself. |
-| `attention_viz.py` | Opened by `infer_pi05.py` (on by default, `--no-attention` to skip): a browser page showing where the action expert's last layer looks in each camera, one snapshot per predicted chunk. |
+| `attention_viz.py` | Opened by `infer_pi05.py` (on by default, `--no-attention` to skip): a browser page showing where the action expert's middle layers look in each camera. Robot runs play back in real time, with the heatmap of the plan being executed. |
 | `action_space.py` | Delta-action helpers: which values become deltas (every joint, but not the grippers), and the matching normalization stats. |
 
 ## Run it on a cloud GPU

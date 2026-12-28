@@ -4,8 +4,9 @@
     python scripts/set_exposure.py 320    # brighter; about the longest that still gives 30 fps
     python scripts/set_exposure.py 83     # what the first AirPods demos (63 episodes) most likely used
 
-Units are 0.1 ms. The recording scripts call this with RIGHT_WRIST_EXPOSURE from config.env.
-The camera keeps the value afterwards, so set it to whatever a model's demos used before running it.
+Units are 0.1 ms. The recording scripts and infer_pi05.py robot call this with
+RIGHT_WRIST_EXPOSURE from config.env. For a model whose demos used another value, pass it to
+infer_pi05.py with --exposure. The camera keeps the value afterwards.
 """
 import fcntl
 import os

@@ -82,6 +82,7 @@ class StagePlanner:
         self.complete = False
         self.last = None                 # last decision: dict(stage, reason, latency, ...)
         self._streak = (None, 0)         # (proposed stage, how many times in a row)
+        self._run_id = 0                 # goes up with every restart()
         self._frames = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -109,6 +110,13 @@ class StagePlanner:
         """Hand over the latest camera frames ({name: HxWx3 uint8 RGB}). Call as often as you like."""
         with self._lock:
             self._frames = frames
+
+    def restart(self, stage=0):
+        """Back to `stage` for a new run. Asks nothing until the next update()."""
+        with self._lock:
+            self._run_id += 1
+            self._frames = None
+        self.current, self.complete, self._streak = stage, False, (None, 0)
 
     def check(self):
         """Fail early (before the arms move) if the credentials or model name are wrong. Uses no tokens."""
@@ -186,8 +194,9 @@ class StagePlanner:
 
     def step(self, frames):
         """Ask once and apply the confirm rule. Returns the decision (or None)."""
+        run = self._run_id
         d = self.ask(frames)
-        if d is None:
+        if d is None or run != self._run_id:       # restarted meanwhile: this answer is about the old run
             return None
         proposed = d["stage"]
         n = self._streak[1] + 1 if self._streak[0] == proposed else 1

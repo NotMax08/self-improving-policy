@@ -80,6 +80,7 @@ hf auth login                       # needed to upload datasets and models
 | `07_train.sh` | `lerobot-train` | Train ACT, SmolVLA or pi0.5 |
 | `08_rollout.sh` | `lerobot-rollout --strategy.type=base` | Run a trained policy |
 | `09_dagger.sh` | `lerobot-rollout --strategy.type=dagger` | Policy runs, you correct it, corrections are recorded |
+| `09b_dagger_pi05.sh` | `infer_pi05.py robot --dagger` | Run pi0.5, take over with the leaders (`b`), and record corrections |
 
 Each script prints the full LeRobot command before running it (lines starting with `+`), so you can see and copy what it does.
 

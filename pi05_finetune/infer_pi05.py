@@ -7,7 +7,8 @@ Two modes:
     python infer_pi05.py offline
 
     # Drive the bimanual SO-101 (ports, cameras and P gain come from ../config.env).
-    python infer_pi05.py robot            # runs until Ctrl+C, then glides back to the starting pose
+    python infer_pi05.py robot            # runs until q or Ctrl+C, then glides back to the starting pose
+    # r: arms back to the starting pose, where they wait; r again: start over, without reloading the model
     # Both modes open the attention viewer in your browser by itself; --no-attention turns it off.
 
 Subtask models (trained on notmaxxx/airpods_manipulation_subtasks) take one stage prompt at a
@@ -81,7 +82,8 @@ ap.add_argument("--episode", type=int, default=None,
                 help="offline: instead of random frames, step through this whole episode (good with --attention)")
 ap.add_argument("--stride", type=int, default=10, help="offline --episode: predict every Nth frame")
 # robot
-ap.add_argument("--duration", type=float, default=0, help="robot: seconds to run; 0 (default) runs until Ctrl+C")
+ap.add_argument("--duration", type=float, default=0, help="robot: seconds to run (from each start, if restarted with r); "
+                "0 (default) runs until q or Ctrl+C")
 ap.add_argument("--return-time", type=float, default=3.0,
                 help="robot: when stopped, seconds to glide back to the starting pose; 0 holds where it stopped")
 ap.add_argument("--release", action="store_true",
@@ -90,6 +92,12 @@ ap.add_argument("--fps", type=float, default=30, help="robot: control rate (the 
 ap.add_argument("--replan-every", type=int, default=None,
                 help="robot: predict a new chunk every N steps instead of every 50 (more attention snapshots and "
                      "a more reactive policy, but one ~0.3 s pause per plan, so the motion gets choppier)")
+ap.add_argument("--dagger", action="store_true",
+                help="robot: take over with the leader arms (key b) and record the corrections; see dagger.py")
+ap.add_argument("--dagger-dataset", default=None,
+                help="local dataset for the corrections (default: HF_USER/DATASET_NAME_dagger from config.env)")
+ap.add_argument("--exposure", type=int, default=None,
+                help="robot: right wrist camera exposure in 0.1 ms; default: RIGHT_WRIST_EXPOSURE from config.env")
 ap.add_argument("--max-step", type=float, default=None,
                 help="robot: cap on how far any joint may move per command (motor units); off by default")
 args = ap.parse_args()
@@ -275,11 +283,25 @@ def run_robot():
         if problem:
             sys.exit(f"Stage planner: {problem}. Fix that, or run with --planner off --start-stage N.")
 
-    # The followers must be on the 12 V supply before anything moves.
-    check = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "check_voltage.py"),
-                            "left follower", left, "right follower", right])
+    if args.dagger:
+        if not sys.stdin.isatty():
+            sys.exit("--dagger reads single keys: run it in a terminal.")
+        if args.fps != int(args.fps):
+            sys.exit("--dagger needs a whole number for --fps")
+
+    # The followers must be on the 12 V supply (and the leaders on 7.4 V) before anything moves.
+    arms = ["left follower", left, "right follower", right]
+    if args.dagger:
+        arms += ["left leader", env["LEFT_LEADER_PORT"], "right leader", env["RIGHT_LEADER_PORT"]]
+    check = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "check_voltage.py"), *arms])
     if check.returncode != 0:
         sys.exit("Voltage check failed: not moving the arms.")
+
+    # Same right wrist camera exposure as the demos (the recording scripts set it the same way).
+    exposure = args.exposure if args.exposure is not None else env.get("RIGHT_WRIST_EXPOSURE")
+    if exposure:
+        if subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "set_exposure.py"), str(exposure)]).returncode != 0:
+            sys.exit("Could not set the right wrist camera's exposure: not moving the arms.")
 
     cameras = {name: OpenCVCameraConfig(**{k: v for k, v in c.items() if k != "type"})
                for name, c in yaml.safe_load(env["CAMERAS"]).items()}
@@ -290,6 +312,25 @@ def run_robot():
         id=env["FOLLOWER_ID"], cameras=cameras,
         left_arm_config=SOFollowerConfig(port=left, **arm),
         right_arm_config=SOFollowerConfig(port=right, **arm)))
+
+    dagger = None
+    if args.dagger:                        # before the slow model load, so problems show up at once
+        from dagger import Dagger
+        from lerobot.teleoperators.bi_so_leader import BiSOLeader, BiSOLeaderConfig
+        from lerobot.teleoperators.so_leader import SOLeaderConfig
+        leader = BiSOLeader(BiSOLeaderConfig(
+            id=env["LEADER_ID"], left_arm_config=SOLeaderConfig(port=env["LEFT_LEADER_PORT"]),
+            right_arm_config=SOLeaderConfig(port=env["RIGHT_LEADER_PORT"])))
+        try:
+            dagger = Dagger(leader, {**hw_to_dataset_features(robot.action_features, "action"),
+                                     **hw_to_dataset_features(robot.observation_features, "observation")},
+                            robot.robot_type, int(args.fps),
+                            args.dagger_dataset or f"{env['HF_USER']}/{env['DATASET_NAME']}_dagger",
+                            max_episode_s=float(env.get("EPISODE_TIME_S", 120)),
+                            num_stages=0 if planner else len(STAGES))
+        except (RuntimeError, ValueError) as e:
+            sys.exit(f"DAgger: {e}")
+        leader.connect()
 
     policy, preprocess, postprocess = load_policy()
     viz = make_viz(policy, preprocess)
@@ -310,42 +351,90 @@ def run_robot():
     home = {k: first[k] for k in joints}   # starting pose, to glide back to at the end
     cams = list(cameras)
     stage = lambda: planner.current_text if planner else (STAGES[args.start_stage or 0] if STAGES else TASK)
+    first_stage = args.start_stage         # the 0-9 keys change args.start_stage; a restart goes back to this
+
+    def planner_look(raw):
+        """Let the planner pick the stage before anything moves (unless --start-stage did). False: no answer."""
+        if args.start_stage is not None:
+            return True
+        d = planner.ask({c: raw[c] for c in cams})
+        if d is None:
+            return False
+        planner.current = d["stage"]
+        print(f"planner: starting at stage {d['stage']} ({d['latency']:.1f}s) {d['reason']}")
+        return True
+
     if planner:
-        if args.start_stage is None:       # let the planner look before anything moves
-            d = planner.ask({c: first[c] for c in cams})
-            if d is None:
-                robot.disconnect()
-                sys.exit("Stage planner gave no answer: not moving the arms.")
-            planner.current = d["stage"]
-            print(f"planner: starting at stage {d['stage']} ({d['latency']:.1f}s) {d['reason']}")
+        if not planner_look(first):
+            robot.disconnect()
+            sys.exit("Stage planner gave no answer: not moving the arms.")
         planner.update({c: first[c] for c in cams})
         planner.start()
     elif STAGES:
         print(f"planner off: holding stage {args.start_stage or 0} \"{stage()}\"")
-    limit = f"for {args.duration:.0f}s" if args.duration > 0 else "until you press Ctrl+C"
+    keys = dagger                          # the keys that steer the run (r, q, ...); needs a terminal
+    if keys is None and sys.stdin.isatty():
+        from run_keys import RunKeys
+        keys = RunKeys(num_stages=0 if planner else len(STAGES))
+    limit = f"for {args.duration:.0f}s" if args.duration > 0 else "until you press " + ("q or Ctrl+C" if keys else "Ctrl+C")
     print(f"running {limit} at {args.fps:.0f} fps. Keep a hand near the power switch.")
     period = 1 / args.fps
     start = time.perf_counter()
     steps = 0
+    held = dict(home)                      # last command sent to the followers
     try:
+        if keys:
+            keys.start()
         while args.duration <= 0 or time.perf_counter() - start < args.duration:
             t = time.perf_counter()
             raw = robot.get_observation()
-            if planner:
+            if planner and not (keys and keys.waiting):   # no questions while the scene is being reset
                 planner.update({c: raw[c] for c in cams})
                 if args.stop_when_done and planner.complete:
                     print("planner says the task is done: stopping")
                     break
+            if keys:
+                what, value = keys.step(raw, held, stage())
+                if what == "quit":
+                    break
+                if what == "send":         # you are driving, or the arms hold
+                    held = robot.send_action(value)
+                    keys.record(raw, held)
+                    if keys.waiting:
+                        start = time.perf_counter()   # the next run's clock starts when the policy does
+                    time.sleep(max(0.0, period - (time.perf_counter() - t)))
+                    continue
+                if what == "home":
+                    if not glide(robot, home, args.return_time or 3.0, args.fps):
+                        break              # Ctrl+C on the way: quit
+                    held, steps = dict(home), 0
+                    args.start_stage = first_stage
+                    if planner:
+                        planner.restart(first_stage or 0)
+                    keys.arrived(f' (stage {first_stage or 0}: "{stage()}")' if STAGES and not planner else "")
+                    continue
+                if what == "start" and planner and not planner_look(raw):
+                    print("stage planner gave no answer: not moving the arms")
+                    keys.arrived()
+                    continue
+                if what == "stage":
+                    args.start_stage = value
+                    print(f"stage {value}: {stage()}")
+                if what != "policy":       # plan afresh, from where the arms are now
+                    reset(policy, preprocess, postprocess)
+                    continue
             prompt = stage()
             obs = build_inference_frame(raw, torch.device(args.device), features, task=prompt)
             if viz and policy.count_queued_actions() == 0:   # a new chunk is about to be planned
-                viz.begin()
+                viz.begin(t)
             with torch.no_grad():
                 action = postprocess(policy.select_action(preprocess(obs)))
             if viz and viz.has_new():
-                viz.show({cam: raw[cam] for cam in viz.cams if cam in raw}, f"{time.perf_counter() - start:.1f}s"
+                viz.show({cam: raw[cam] for cam in viz.cams if cam in raw}, f"{t - start:.1f}s"
                          + (f" · stage {STAGES.index(prompt)}" if STAGES else ""))
-            robot.send_action(make_robot_action(action, features))
+            held = robot.send_action(make_robot_action(action, features))
+            if viz and steps % 2 == 0:   # video between plans, at half the control rate
+                viz.frame({cam: raw[cam] for cam in viz.cams if cam in raw}, t)
             steps += 1
             if steps % int(args.fps * 5) == 0:
                 print(f"{time.perf_counter() - start:5.1f}s | {steps} steps" + (f" | stage: {prompt}" if STAGES else ""))
@@ -357,6 +446,8 @@ def run_robot():
             planner.stop()
             print(f"planner log: {planner._log.name if planner._log else '-'}")
         try:
+            if keys:
+                keys.close()
             if args.return_time > 0:
                 glide(robot, home, args.return_time, args.fps)
         finally:
@@ -373,7 +464,8 @@ def run_robot():
 
 
 def glide(robot, target, seconds, fps):
-    """Move the arms in a straight line (in joint space) to `target` over `seconds`. Ctrl+C stops it where it is."""
+    """Move the arms in a straight line (in joint space) to `target` over `seconds`. Ctrl+C stops it where it is.
+    True if it got there."""
     print(f"gliding back to the starting pose over {seconds:.0f}s (Ctrl+C to stop here)...")
     now = robot.get_observation()
     start = {k: now[k] for k in target}
@@ -386,6 +478,8 @@ def glide(robot, target, seconds, fps):
             time.sleep(1 / fps)
     except KeyboardInterrupt:
         print("glide stopped: holding here")
+        return False
+    return True
 
 
 if args.mode == "offline":
