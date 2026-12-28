@@ -146,12 +146,33 @@ The map also shows something I didn't expect: many misses are in places where I 
 
 **How far to trust this:** it's one session, I chose the positions by hand, and I haven't run the older models the same way. So I can't say yet that the new data helped.
 
+## 11. Would picking the best of many plans help?
+
+**The idea:** the policy starts every plan from random noise, so the same camera images can give many different plans. I could sample 16, let a second model score them, and play the best one. That's called Q planning. But it only works if there's a good plan among the 16.
+
+**What I did:** I went back to the recordings, sampled 16 plans every half second, and drew them on the video.
+
+![Sixteen plans in a pickup and in a miss](images/14_action_chunks.gif)
+
+The thin orange lines are the 16 plans for the right gripper, and the thick line is the one it played. White rings show where that plan closes the gripper. On the left they all go to the case. On the right they agree just as much, but on an empty spot next to it.
+
+**What I found**, looking at the first grasp of 23 attempts:
+- **When it worked (7 times):** 11 to 15 of the 16 plans went to within 1.5 cm of the case.
+- **When it failed (16 times):** in 10 of them, not a single plan did, just before the gripper closed. There was nothing good to pick.
+- **A bit earlier it looks better:** 1 to 3 seconds before the grasp, 9 of those 16 failures still had at least 3 plans that went to the case.
+
+**What I learned:** Q planning could help, but only if it chooses while the arm is still on its way. By the time the gripper closes, it's too late. In the worst misses there was almost never a good plan, so those need more data, not better picking.
+
+These numbers only look at where the gripper goes, not at its angle, and my measurements are good to about 1 cm. They also assume a perfect scorer, which I don't have.
+
+**What I'll do:** record more corrections first. They fix the misses that picking can't, and I'll need successes and failures to train a scorer anyway.
+
 ## What's next
 
 1. Test the old and new models at the same five marked spots, to see whether the new positions fixed the pull towards the centre.
 2. Compare success rates over the same 20 trials.
 3. Record more corrections where it fails most: the lid, pickups to the sides, and the hand-over.
-4. Start on the π\*0.6 part: label successes and failures, and learn from the robot's own attempts.
+4. Start on the π\*0.6 part: label successes and failures, and learn from the robot's own attempts. The same labels can train a scorer for Q planning.
 
 ## The runs so far
 

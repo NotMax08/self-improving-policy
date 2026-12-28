@@ -14,7 +14,7 @@ Recreate the core of π\*0.6 (improve from own attempts and human corrections) o
 1. Five-spot test (centre, left, right, near, far; 3 tries each) with the run 4 and run 5 models: do misses still lean towards the centre?
 2. Compare 20 identical trials per model.
 3. Try `--rtc` on the real arms.
-4. The recordings of 2026-12-28 have no overlays yet: make them once the robot program is closed (`infer_pi05.py overlay --recording DIR`, needs the GPU) and look at them before deciding on Q planning (best of N chunks by a value function): it can only help where some of the alternative chunks go to the right place. If all miss the same way, collect data instead.
+4. Record more corrections (lid, pickups to the sides, hand-overs) before Q planning (best of N chunks by a value function); see the measurement in "Robot session".
 
 ## Robot session 2026-12-28: recordings and results
 - **Videos:** `recordings/20261228-182047` (6 attempts, `--replan-every 50`) and `recordings/20261228-182454` (18 attempts so far, `--replan-every 10`). Run 5 `best`, planner off, stage 0, `--rtc --record`. Per attempt: `top.mp4`, `left_wrist.mp4`, `right_wrist.mp4`, `log.npz` (joints, actions, every plan), `meta.json`.
@@ -33,6 +33,13 @@ Measured (case placed by hand, positions not planned, so rough):
 - Both together, by sideways distance from the middle of demos 63-114: within 3 cm 6 of 8 pickups, further out 4 of 15.
 - Every 10 had no pauses after the start; every 50 held still for 13-14% of the steps. 25 hasn't been tried.
 - The policy often goes on to the next step after the last one failed (lifts nothing, lets go in the hand-over before the left hand holds the case).
+
+- **Q planning, 16 alternative chunks every 15 frames, first grasp of 23 attempts** (`alternatives.py`, near = within 1.5 cm of the case):
+  - 7 first grasps worked: 11-15 of 16 alternatives were near.
+  - 16 failed: in 10 of them no alternative was near just before the close (8 with a 2 cm limit). In 9 at least 3 of 16 were near at some point 1-3 s before (10 with 2 cm).
+  - So it could only help if it chooses during the approach. The big misses (first run 2 and 6, second run 7 and 9) had almost no good alternatives at any time: those need data.
+  - Limits: position only, not the gripper's angle; the camera fit is good to about 1 cm; assumes a perfect scorer; the alternatives are drawn without RTC's blending.
+- All 24 attempts have `samples.npz` and `overlay.mp4`.
 
 Suspected: the left hand may hold the case so deep that it covers the lid's seam. Corrections most worth recording: the lid, pickups to the sides, hand-overs.
 
@@ -115,5 +122,5 @@ python pi05_finetune/infer_pi05.py robot --model notmaxxx/pi05_airpods_v2_dagger
 - `pi05_finetune/infer_pi05.py`: offline checks and the robot loop. `run_keys.py`: keys. `dagger.py`: takeover and recording. `rtc.py`: real-time chunking. `stage_planner.py`: Claude picks the stage from the cameras. `attention_viz.py`: attention page.
 - `pi05_finetune/run_recorder.py` + `chunk_overlay.py` + `arm_view.py`: `--record` films each attempt to `recordings/` (gitignored) and draws the played chunk and 16 alternatives on it (`overlay.mp4`, `still.png`, `summary.json`). Recording works on the real arms (2026-12-28). Sampling the alternatives works with the real model too (10-11.6 GB of GPU memory, about 1.8 s per second of video). `infer_pi05.py` has no main guard: never use multiprocessing spawn from it, it would start a second robot run.
 - `scripts/`: numbered steps, all reading `config.env` (not committed).
-- `journey/`: the story and its images. `make_images/`: `clip.py` (GIF from a recording), `robot_session.py` (map of pickups and misses), chart helpers (`jf.py`) and the training-curve figure (add run 5 to its list `R`; it's laid out for two runs per panel, so the right panel needs a third colour and label). They need `matplotlib`, which isn't in the `lerobot` env: `pip install --target /tmp/mpl matplotlib` and set `PYTHONPATH=/tmp/mpl`.
+- `journey/`: the story and its images. `make_images/`: `clip.py` (GIF from a recording), `chunk_pair.py` (two overlays side by side), `robot_session.py` (map of pickups and misses), chart helpers (`jf.py`) and the training-curve figure (add run 5 to its list `R`; it's laid out for two runs per panel, so the right panel needs a third colour and label). They need `matplotlib`, which isn't in the `lerobot` env: `pip install --target /tmp/mpl matplotlib` and set `PYTHONPATH=/tmp/mpl`.
 - `pi05_finetune/cloud/run_all.sh`: what runs on the rented GPU.
