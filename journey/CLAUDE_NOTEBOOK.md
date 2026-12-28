@@ -6,18 +6,18 @@ Context for Claude. Last updated: 2026-12-28.
 Recreate the core of π\*0.6 (improve from own attempts and human corrections) on two leader + two follower SO-101 arms. Task: pick up an AirPods case, open it, take an AirPod out, put it on the table, close the case and put it down. Roadmap: root `README.md`. Stages 0-2 (hardware, baseline, DAgger) are in use; rewards, value function and RECAP are not started.
 
 ## Where things stand
-- The policy finds the case and reaches for it, but often misses the grasp. Misses tend to land near the centre of the table (the user's observation, not yet measured).
+- The policy finds the case and reaches for it, but often misses the grasp. It does better near the middle of the table (pickups in the 2026-12-28 session: 6 of 8 within 3 cm of the middle, 4 of 15 further to the sides).
 - Newest model: run 5, `notmaxxx/pi05_airpods_v2_dagger2_delta`, branch `best` (same weights as `main`, step 5000). Finished and first tried on the robot 2026-12-28. It adds 43 demos at new positions and angles, plus 6 DAgger corrections, to run 4's data.
 - First success rates (run 5 only, 2026-12-28, see "Robot session" below): 9 of 18 pickups with `--rtc --replan-every 10`, no lid opened. **No other model has been measured**, so don't claim that run 5 is better than an earlier one.
 
 **Next, in order**
 1. Five-spot test (centre, left, right, near, far; 3 tries each) with the run 4 and run 5 models: do misses still lean towards the centre?
 2. Compare 20 identical trials per model.
-3. Try `--rtc` on the real arms.
+3. Use `--rtc --replan-every 10` for both tests: it ran without pauses on the real arms.
 4. Record more corrections (lid, pickups to the sides, hand-overs) before Q planning (best of N chunks by a value function); see the measurement in "Robot session".
 
 ## Robot session 2026-12-28: recordings and results
-- **Videos:** `recordings/20261228-182047` (6 attempts, `--replan-every 50`) and `recordings/20261228-182454` (18 attempts so far, `--replan-every 10`). Run 5 `best`, planner off, stage 0, `--rtc --record`. Per attempt: `top.mp4`, `left_wrist.mp4`, `right_wrist.mp4`, `log.npz` (joints, actions, every plan), `meta.json`.
+- **Videos:** `recordings/20261228-182047` (6 attempts, `--replan-every 50`) and `recordings/20261228-182454` (18 attempts, `--replan-every 10`). Run 5 `best`, planner off, stage 0, `--rtc --record`. Per attempt: `top.mp4`, `left_wrist.mp4`, `right_wrist.mp4`, `log.npz` (joints, actions, every plan), `meta.json`.
 - **Analysis:** `recordings/analysis/`: `results.json` (outcome, case position and a note per attempt), `sheets/` (contact sheets), `look.py`, `measure.py` and `alternatives.py` (make a sheet; measure the misses; compare the alternative chunks with the case position; no GPU needed).
 - `recordings/` is gitignored and exists only on the laptop. Never delete it to free disk space without asking.
 - For the journey: the user's favourite is attempt 12 of the second run (misses, turns the gripper to match the case, grabs it; 5-22 s). It drops the case at the hand-over afterwards, so say so.
