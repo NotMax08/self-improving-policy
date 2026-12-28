@@ -8,6 +8,7 @@ Two modes:
 
     # Drive the bimanual SO-101 (ports, cameras and P gain come from ../config.env).
     python infer_pi05.py robot            # runs until q or Ctrl+C, then glides back to the starting pose
+    python infer_pi05.py robot --rtc      # plans in the background, so the arms don't stop for each plan
     # r: arms back to the starting pose, where they wait; r again: start over, without reloading the model
     # Both modes open the attention viewer in your browser by itself; --no-attention turns it off.
 
@@ -92,6 +93,9 @@ ap.add_argument("--fps", type=float, default=30, help="robot: control rate (the 
 ap.add_argument("--replan-every", type=int, default=None,
                 help="robot: predict a new chunk every N steps instead of every 50 (more attention snapshots and "
                      "a more reactive policy, but one ~0.3 s pause per plan, so the motion gets choppier)")
+ap.add_argument("--rtc", action=argparse.BooleanOptionalAction, default=False,
+                help="robot: real-time chunking: plan in the background while the arms keep moving, and blend each "
+                     "new chunk into the old one (rtc.py). Plans every --replan-every steps, default 25")
 ap.add_argument("--dagger", action="store_true",
                 help="robot: take over with the leader arms (key b) and record the corrections; see dagger.py")
 ap.add_argument("--dagger-dataset", default=None,
@@ -338,10 +342,11 @@ def run_robot():
                 **hw_to_dataset_features(robot.action_features, "action")}
     if features["action"]["names"] != policy.config.action_feature_names:
         sys.exit(f"robot joints {features['action']['names']} != checkpoint joints {policy.config.action_feature_names}")
-    if args.replan_every:
+    if args.replan_every is not None:
         if not 1 <= args.replan_every <= policy.config.chunk_size:
             sys.exit(f"--replan-every must be 1-{policy.config.chunk_size}")
         policy.config.n_action_steps = args.replan_every   # reset() below sizes the action queue from this
+    if args.replan_every and not args.rtc:
         print(f"replanning every {args.replan_every} steps ({args.fps / args.replan_every:.1f} plans/s)")
 
     robot.connect()
@@ -376,8 +381,14 @@ def run_robot():
     if keys is None and sys.stdin.isatty():
         from run_keys import RunKeys
         keys = RunKeys(num_stages=0 if planner else len(STAGES))
+    rtc = None
+    if args.rtc:                           # from here on only its thread uses the model
+        from rtc import RTC
+        rtc = RTC(policy, preprocess, postprocess, features, args.device, args.fps, args.replan_every, viz)
+        rtc.warm_up(first, stage())
     limit = f"for {args.duration:.0f}s" if args.duration > 0 else "until you press " + ("q or Ctrl+C" if keys else "Ctrl+C")
     print(f"running {limit} at {args.fps:.0f} fps. Keep a hand near the power switch.")
+    viz_label = lambda s, prompt: f"{s:.1f}s" + (f" · stage {STAGES.index(prompt)}" if STAGES else "")
     period = 1 / args.fps
     start = time.perf_counter()
     steps = 0
@@ -421,23 +432,33 @@ def run_robot():
                     args.start_stage = value
                     print(f"stage {value}: {stage()}")
                 if what != "policy":       # plan afresh, from where the arms are now
-                    reset(policy, preprocess, postprocess)
+                    if rtc:
+                        rtc.reset()
+                    else:
+                        reset(policy, preprocess, postprocess)
                     continue
             prompt = stage()
-            obs = build_inference_frame(raw, torch.device(args.device), features, task=prompt)
-            if viz and policy.count_queued_actions() == 0:   # a new chunk is about to be planned
-                viz.begin(t)
-            with torch.no_grad():
-                action = postprocess(policy.select_action(preprocess(obs)))
-            if viz and viz.has_new():
-                viz.show({cam: raw[cam] for cam in viz.cams if cam in raw}, f"{t - start:.1f}s"
-                         + (f" · stage {STAGES.index(prompt)}" if STAGES else ""))
-            held = robot.send_action(make_robot_action(action, features))
+            if rtc:
+                action, started = rtc.step(raw, prompt, t)   # None: no plan is ready yet, hold
+                if viz and started:
+                    seen, maps, planned_for = started
+                    viz.show({cam: seen[cam] for cam in viz.cams if cam in seen}, viz_label(t - start, planned_for),
+                             maps=maps, when=t)
+            else:
+                obs = build_inference_frame(raw, torch.device(args.device), features, task=prompt)
+                if viz and policy.count_queued_actions() == 0:   # a new chunk is about to be planned
+                    viz.begin(t)
+                with torch.no_grad():
+                    action = postprocess(policy.select_action(preprocess(obs)))
+                if viz and viz.has_new():
+                    viz.show({cam: raw[cam] for cam in viz.cams if cam in raw}, viz_label(t - start, prompt))
+            held = robot.send_action(held if action is None else make_robot_action(action, features))
             if viz and steps % 2 == 0:   # video between plans, at half the control rate
                 viz.frame({cam: raw[cam] for cam in viz.cams if cam in raw}, t)
             steps += 1
             if steps % int(args.fps * 5) == 0:
-                print(f"{time.perf_counter() - start:5.1f}s | {steps} steps" + (f" | stage: {prompt}" if STAGES else ""))
+                print(f"{time.perf_counter() - start:5.1f}s | {steps} steps" + (f" | stage: {prompt}" if STAGES else "")
+                      + (f" | {rtc.stats()}" if rtc else ""))
             time.sleep(max(0.0, period - (time.perf_counter() - t)))
     except KeyboardInterrupt:
         print("stopped")
@@ -448,6 +469,8 @@ def run_robot():
         try:
             if keys:
                 keys.close()
+            if rtc:
+                rtc.close()
             if args.return_time > 0:
                 glide(robot, home, args.return_time, args.fps)
         finally:

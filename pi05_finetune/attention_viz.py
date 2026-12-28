@@ -176,14 +176,20 @@ class AttentionViz:
     def _jpg(rgb, quality=85):
         return cv2.imencode(".jpg", np.ascontiguousarray(rgb[..., ::-1]), [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
 
-    def show(self, frames, label):
+    def take(self):
+        """The attention of the chunk just predicted, for a later show(maps=...)."""
+        maps, self._maps = self._maps, []
+        return maps
+
+    def show(self, frames, label, maps=None, when=None):
         """frames: {camera name: (H, W, 3) uint8 RGB}. Turns the attention of the chunk just
-        predicted into one snapshot. `label` is shown in the list (e.g. 'frame 812', 'step 340')."""
-        if not self._maps:
-            return
-        maps = list(self._maps)
-        self._maps.clear()
-        self._jobs.put((self._add_snapshot, (maps, frames, str(label), self._plan_time)))
+        predicted into one snapshot. `label` is shown in the list (e.g. 'frame 812', 'step 340').
+        With RTC a chunk is played some time after it was predicted: pass what take() gave and
+        `when` (perf_counter) it starts, so playback shows its heatmap from then on."""
+        maps = self.take() if maps is None else maps
+        if maps:
+            self._jobs.put((self._add_snapshot, (maps, frames, str(label),
+                                                 self._plan_time if when is None else self._clock(when))))
 
     def _add_snapshot(self, maps, frames, label, t):
         a = torch.stack(maps).mean(0).view(len(self.cams), self.grid, self.grid).numpy()

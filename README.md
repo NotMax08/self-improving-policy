@@ -4,6 +4,8 @@ A project to recreate the core idea of Physical Intelligence's [π\*0.6](https:/
 
 Hardware: **2 leader + 2 follower SO-101 arms**, built on [LeRobot](https://github.com/huggingface/lerobot).
 
+**Follow along:** [the journey so far](journey/README.md), with pictures of what worked and what didn't.
+
 ## Roadmap
 
 | Stage | Goal | Status |

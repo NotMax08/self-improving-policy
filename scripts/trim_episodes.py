@@ -15,6 +15,7 @@ import json
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -77,6 +78,7 @@ meta_files = sorted((TMP / "meta/episodes").glob("*/*.parquet"))
 metas = {f: pd.read_parquet(f) for f in meta_files}
 rows = pd.concat(metas.values(), ignore_index=True).set_index("episode_index")
 video_ts = {}
+jobs = []
 for cam in cams:
     c = f"videos/{cam}/"
     for (chunk, file), g in rows.groupby([c + "chunk_index", c + "file_index"]):
@@ -84,12 +86,14 @@ for cam in cams:
         a = [round(s * fps) for s in g[c + "from_timestamp"]]
         rel = info["video_path"].format(video_key=cam, chunk_index=chunk, file_index=file)
         (TMP / rel).parent.mkdir(parents=True, exist_ok=True)
-        _keep_episodes_from_video_with_av(SRC / rel, TMP / rel, [(s, s + new_len[e]) for s, e in zip(a, g.index)],
-                                          fps, encoder_config_from_video_info(info["features"][cam].get("info")))
+        jobs.append((SRC / rel, TMP / rel, [(s, s + new_len[e]) for s, e in zip(a, g.index)],
+                     fps, encoder_config_from_video_info(info["features"][cam].get("info"))))
         at = 0
         for e in g.index:
             video_ts[cam, e] = (at / fps, (at + new_len[e]) / fps)
             at += new_len[e]
+with ThreadPoolExecutor(4) as pool:
+    list(pool.map(lambda j: _keep_episodes_from_video_with_av(*j), jobs))
 
 numeric = {k: v for k, v in info["features"].items() if v["dtype"] not in ("video", "image", "string")}
 all_stats = []

@@ -6,6 +6,7 @@ A port of the Pioneer pi0.5 training script to the bimanual SO-101. It fine-tune
 |---|---|
 | `train_pi05.py` | Trains the model and uploads the final checkpoint to a private Hugging Face repo. |
 | `infer_pi05.py` | Loads a trained checkpoint and runs it: `offline` compares predictions with held-out episodes, `robot` drives the arms. While it runs, `r` brings the arms back to the starting pose and holds them there, `r` again starts the policy over without reloading the model, and `q` quits. |
+| `rtc.py` | Real-time chunking, `infer_pi05.py robot --rtc` (off by default): plans in the background while the arms keep moving, and blends each new chunk into the old one. Also works with `--dagger`. |
 | `run_keys.py` | The `r` / `0-9` / `q` keys of `infer_pi05.py robot`. |
 | `dagger.py` | Used by `infer_pi05.py robot --dagger` (`scripts/09b_dagger_pi05.sh`): press `b` to take over with the leader arms and record the correction as a training episode. |
 | `stage_planner.py` | Used by `infer_pi05.py robot` with subtask models: Claude looks at the cameras every 3 s and switches the stage prompt once two answers agree (log in `planner_logs/`). `python stage_planner.py eval --episode 21` checks it against a labelled episode. Needs `pip install anthropic` and `ant auth login` or `ANTHROPIC_API_KEY`. |

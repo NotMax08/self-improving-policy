@@ -10,6 +10,7 @@
 #   ./scripts/09b_dagger_pi05.sh                             # "pick up the case"
 #   ./scripts/09b_dagger_pi05.sh --start-stage 1             # another stage
 #   ./scripts/09b_dagger_pi05.sh --model REPO --revision main
+#   ./scripts/09b_dagger_pi05.sh --rtc                       # plan in the background, no stop for each plan
 source "$(dirname "$0")/_common.sh"
 
 run python "${ROOT}/pi05_finetune/infer_pi05.py" robot --dagger \
