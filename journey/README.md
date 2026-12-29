@@ -144,6 +144,8 @@ The map also shows something I didn't expect: many misses are in places where I 
 
 **What else I saw:** the policy often moves on when a step has failed. It lifts an empty gripper, or lets go of the case before the other gripper has it.
 
+All 24 recordings, misses included, are [on Hugging Face](https://huggingface.co/datasets/notmaxxx/airpods_robot_attempts_20261228).
+
 **How far to trust this:** it's one session, I chose the positions by hand, and I haven't run the older models the same way. So I can't say yet that the new data helped.
 
 ## 11. Would picking the best of many plans help?

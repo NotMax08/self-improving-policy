@@ -19,7 +19,7 @@ Recreate the core of π\*0.6 (improve from own attempts and human corrections) o
 ## Robot session 2026-12-28: recordings and results
 - **Videos:** `recordings/20261228-182047` (6 attempts, `--replan-every 50`) and `recordings/20261228-182454` (18 attempts, `--replan-every 10`). Run 5 `best`, planner off, stage 0, `--rtc --record`. Per attempt: `top.mp4`, `left_wrist.mp4`, `right_wrist.mp4`, `log.npz` (joints, actions, every plan), `meta.json`.
 - **Analysis:** `recordings/analysis/`: `results.json` (outcome, case position and a note per attempt), `sheets/` (contact sheets), `look.py`, `measure.py` and `alternatives.py` (make a sheet; measure the misses; compare the alternative chunks with the case position; no GPU needed).
-- `recordings/` is gitignored and exists only on the laptop. Never delete it to free disk space without asking.
+- `recordings/` is gitignored. Backup of both runs and the analysis: public dataset `notmaxxx/airpods_robot_attempts_20261228` (uploaded 2026-12-28, every file checked). New recordings aren't in it until they are uploaded; look at all cameras for private things first. Ask before deleting the local copy.
 - For the journey: the user's favourite is attempt 12 of the second run (misses, turns the gripper to match the case, grabs it; 5-22 s). It drops the case at the hand-over afterwards, so say so.
 
 Measured (case placed by hand, positions not planned, so rough):
